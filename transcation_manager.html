@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Database Transaction Simulator (Beige Glass Theme)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        // ------------------------------------------
+        // 1. Tailwind CSS Configuration & Theme Setup
+        // ------------------------------------------
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'], // Use Inter for a modern look
+                    },
+                    colors: {
+                        /* Theme Colors - Beige/Linen Base (for a soft, paper-like background) */
+                        'bg-base': '#f8f5e7',   /* Soft Linen */
+                        'bg-accent': '#f3eed9', /* Slightly darker beige, used for patterns/accents */
+                        'text-dark': '#333333', /* Deep warm gray for primary text */
+                        'text-muted': '#6b7280', /* Gray 500 for secondary text */
+                        'glass-border': 'rgba(255, 255, 255, 0.6)', /* Light border for contrast on glass elements */
+                        
+                        /* Status Colors - Muted Pastels (Mapping to Transaction States) */
+                        'status-active': '#60a5fa',      /* Blue 400: Transaction is running */
+                        'status-partial': '#fcd34d',     /* Amber 300: Writes are in memory/buffer, but not durable */
+                        'status-committed': '#34d399',   /* Emerald 400: Changes are finalized and durable */
+                        'status-failed': '#f87171',      /* Red 400: Error occurred */
+                        'status-aborted': '#a3a3a3',     /* Gray 400: Rollback complete, changes discarded */
+                        
+                        'primary-btn': '#8b5cf6',    /* Violet 500: For general actions like GRANT */
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* ------------------------------------------
+         * 2. Custom CSS Styles for Glassmorphism
+         * ------------------------------------------ */
+        body {
+            font-family: 'Inter', sans-serif;
+            /* Soft, multi-tone light gradient background for the blur effect */
+            background: linear-gradient(135deg, #f8f5e7 0%, #f3eed9 100%);
+            color: var(--text-dark);
+            min-height: 100vh;
+            /* Subtle dot pattern to mimic notebook paper texture */
+            background-image: radial-gradient(var(--bg-accent) 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+        
+        /* Main Glass Card Effect (Frosted Look) */
+        .card {
+            /* Glass properties */
+            background-color: rgba(255, 255, 255, 0.7); /* High opacity white for frosted look */
+            border: 1px solid var(--glass-border);
+            border-radius: 24px; 
+            /* Prominent Shadow to lift the card visually */
+            box-shadow: 0 10px 40px 0 rgba(0, 0, 0, 0.1); 
+            
+            /* CRITICAL: Strong blur to create the frosted effect */
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px); 
+
+            transition: transform 0.3s ease-out, box-shadow 0.3s ease-out;
+        }
+        .card:hover {
+            transform: translateY(-4px); /* Lift slightly on hover */
+            box-shadow: 0 16px 50px 0 rgba(0, 0, 0, 0.15);
+        }
+        
+        /* Status Pills: Consistent look for state visualization */
+        .status-pill {
+            padding: 8px 18px;
+            border-radius: 9999px;
+            font-weight: 700;
+            color: var(--text-dark); 
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+            text-shadow: 0 0 1px rgba(255, 255, 255, 0.5); 
+        }
+        
+        /* Buttons Styling */
+        .db-btn {
+            padding: 12px 24px;
+            border-radius: 12px; 
+            font-weight: 600;
+            color: white; 
+            transition: all 0.2s ease;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            border: none;
+            flex-grow: 1; 
+            min-width: 120px; 
+        }
+
+        /* Status Pill Color Overrides (Ensuring dark text on light backgrounds) */
+        .status-active { background-color: var(--status-active); color: var(--text-dark); } 
+        .status-partial { background-color: var(--status-partial); color: var(--text-dark); } 
+        .status-committed { background-color: var(--status-committed); color: var(--text-dark); } 
+        /* Failed and Aborted use white text for better contrast on darker muted red/gray */
+        .status-failed { background-color: var(--status-failed); color: white; } 
+        .status-aborted { background-color: var(--status-aborted); color: white; }
+
+        /* CSS Keyframe Animation for a successful COMMIT (Visual feedback for Durability) */
+        @keyframes pulse-success {
+            0% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.7); } 
+            70% { box-shadow: 0 0 0 20px rgba(52, 211, 153, 0); } /* Expands shadow outward */
+            100% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0); }
+        }
+        .committed-animation {
+            animation: pulse-success 1.2s ease-out; /* Apply the pulse when committed */
+        }
+
+        /* Code Block Styling for ACID Examples */
+        .code-block {
+            background-color: rgba(255, 255, 255, 0.8); 
+            color: #4b5563; 
+            padding: 1rem;
+            border-radius: 10px;
+            font-family: monospace;
+            overflow-x: auto;
+            border: 1px solid rgba(0, 0, 0, 0.1);
+        }
+
+        /* Simulation Log Styling */
+        #sim-log {
+            height: 250px;
+            overflow-y: scroll;
+            background-color: rgba(255, 255, 255, 0.9); 
+            border: 1px solid rgba(0, 0, 0, 0.1);
+            border-radius: 16px;
+            font-size: 0.85rem;
+            padding: 1rem;
+        }
+        /* Log Colors (for classifying transaction operations) */
+        .log-info { color: #4f46e5; } 
+        .log-write { color: #d97706; } 
+        .log-read { color: #059669; } 
+        .log-error { color: #dc2626; font-weight: bold; } 
+        .log-success { color: #16a34a; } 
+    </style>
+</head>
+<body class="p-4 md:p-10">
+
+    <div class="max-w-7xl mx-auto">
+        <header class="text-center mb-12">
+            <h1 class="text-5xl font-extrabold mb-2 tracking-tight">Database Transaction Simulator</h1>
+            <p class="text-xl text-status-active font-light">ACID Properties, Concurrency, and Authorization Demo</p>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            
+            <div class="lg:col-span-2 space-y-8">
+                
+                <div class="card p-6">
+                    <h2 class="text-3xl font-bold mb-5 border-b border-gray-300 pb-3">1. Transaction State Lifecycle (T1)</h2>
+                    
+                    <div class="flex flex-col md:flex-row items-center justify-between mb-6 p-5 rounded-xl border border-status-active/50" style="background-color: rgba(255, 255, 255, 0.9);">
+                        <div class="text-xl font-medium text-text-dark tracking-wide">T1 Current State:</div>
+                        <span id="t1-state" class="status-pill status-active text-2xl mt-2 md:mt-0">Active</span>
+                    </div>
+
+                    <div class="flex flex-wrap gap-3 btn-group-responsive">
+                        <button id="t1-start" class="db-btn bg-status-active text-white">Start (Active)</button>
+                        <button id="t1-execute" class="db-btn bg-status-partial text-text-dark" disabled>Execute Operations (Partial)</button>
+                        <button id="t1-commit" class="db-btn bg-status-committed text-white" disabled>Commit (Committed)</button>
+                        <button id="t1-fail" class="db-btn bg-status-failed text-white" disabled>Fail</button>
+                        <button id="t1-rollback" class="db-btn bg-status-aborted text-white" disabled>Rollback (Aborted)</button>
+                    </div>
+
+                    <div class="mt-8 text-sm text-status-active p-3 rounded-lg border border-gray-300" style="background-color: rgba(255, 255, 255, 0.8);">
+                        <div class="font-bold mb-1 text-text-dark">State Flow:</div>
+                        <span class="text-text-dark">Active</span> → <span class="text-status-partial font-semibold">Partially Committed</span> → **(Success)** <span class="text-status-committed font-semibold">Committed</span> OR **(Failure)** <span class="text-status-failed font-semibold">Failed</span> → <span class="text-status-aborted font-semibold">Aborted</span>
+                    </div>
+                </div>
+
+                <div class="card p-6">
+                    <h2 class="text-3xl font-bold mb-5 border-b border-gray-300 pb-3">2. ACID Properties Demonstration</h2>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div class="p-4 border border-blue-200 rounded-xl" style="background-color: rgba(239, 246, 255, 0.7);">
+                            <h3 class="text-xl font-bold text-blue-700 mb-2">Atomicity</h3>
+                            <p class="text-text-dark text-sm">All or nothing. If an error occurs, the **Rollback** ensures no changes are saved.</p>
+                        </div>
+
+                        <div class="p-4 border border-green-200 rounded-xl" style="background-color: rgba(240, 253, 244, 0.7);">
+                            <h3 class="text-xl font-bold text-green-700 mb-2">Consistency</h3>
+                            <p class="text-text-dark text-sm">Moves DB from one valid state to another. Integrity rules are maintained.</p>
+                        </div>
+
+                        <div class="p-4 border border-violet-200 rounded-xl" style="background-color: rgba(245, 243, 255, 0.7);">
+                            <h3 class="text-xl font-bold text-primary-btn mb-2">Isolation</h3>
+                            <p class="text-text-dark text-sm">Concurrent transactions don't interfere. Results of T1 are hidden until T1 **Commits**.</p>
+                        </div>
+                        
+                        <div class="p-4 border border-yellow-200 rounded-xl" style="background-color: rgba(255, 251, 235, 0.7);">
+                            <h3 class="text-xl font-bold text-yellow-700 mb-2">Durability</h3>
+                            <p class="text-text-dark text-sm">Once **Committed**, the changes are permanent, surviving power loss/crashes.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="lg:col-span-1 space-y-8">
+                <div class="card p-6">
+                    <h2 class="text-2xl font-bold mb-4 border-b border-gray-300 pb-3">Database State</h2>
+                    <div id="db-state-panel" class="p-5 rounded-xl space-y-3 border border-status-committed/50" style="background-color: rgba(255, 255, 255, 0.9);">
+                        <div class="flex justify-between font-bold text-lg">
+                            <span class="text-text-dark">Account A (Balance):</span>
+                            <span id="account-a" class="text-status-committed text-2xl">100</span>
+                        </div>
+                        <div class="flex justify-between font-bold text-lg">
+                            <span class="text-text-dark">User 'Alice' Permission:</span>
+                            <span id="alice-perm" class="status-pill status-committed text-xl">SELECT, INSERT</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card p-6">
+                    <h2 class="text-2xl font-bold mb-4 border-b border-gray-300 pb-3">Simulation Log</h2>
+                    <div id="sim-log" class="text-sm font-mono rounded-lg">
+                        </div>
+                    <button onclick="clearLog()" class="db-btn bg-status-aborted text-white mt-4">Clear Log</button>
+                </div>
+            </div>
+        </div>
+        
+        <div class="mt-8 grid grid-cols-1 lg:grid-cols-2 gap-8">
+            
+            <div class="card p-6">
+                <h2 class="text-3xl font-bold mb-5 border-b border-gray-300 pb-3">3. Dirty Read Simulation (Isolation Violation)</h2>
+                <p class="text-text-muted mb-4 text-sm">T2 reads T1's data before T1 **Commits**. T1 later **Aborts** (Rolls back), leaving T2 with invalid, "dirty" data.</p>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
+                    <div class="p-4 border border-status-active/50 rounded-lg" style="background-color: rgba(255, 255, 255, 0.8);">
+                        <div class="font-bold text-lg text-status-active">T1: Withdraw 50 (Fails)</div>
+                        <p class="text-xs text-text-muted">Goal: Commit A=50.</p>
+                    </div>
+                    <div class="p-4 border border-status-partial/50 rounded-lg" style="background-color: rgba(255, 255, 255, 0.8);">
+                        <div class="font-bold text-lg text-status-partial">T2: Calculate Tax (Reads Dirty)</div>
+                        <p class="text-xs text-text-muted">Goal: Read A's value and calculate a 10% tax.</p>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap gap-3 btn-group-responsive">
+                    <button id="dirty-step1" class="db-btn bg-status-active text-white">Step 1: T1 Writes (A=50)</button>
+                    <button id="dirty-step2" class="db-btn bg-status-partial text-text-dark" disabled>Step 2: T2 Reads T1's value</button>
+                    <button id="dirty-step3" class="db-btn bg-status-failed text-white" disabled>Step 3: T1 Aborts (Rollback)</button>
+                    <button id="dirty-step4" class="db-btn bg-status-committed text-white" disabled>Step 4: T2 Commits (Dirty)</button>
+                    <button id="dirty-reset" class="db-btn bg-status-aborted text-white">Reset</button>
+                </div>
+            </div>
+
+            <div class="card p-6">
+                <h2 class="text-3xl font-bold mb-5 border-b border-gray-300 pb-3">4. GRANT/REVOKE Privileges Demo</h2>
+                <p class="text-text-muted mb-4 text-sm">Control access rights (SELECT/INSERT) on a database table for user **Alice**.</p>
+                
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6 p-4 rounded-xl border border-primary-btn/50" style="background-color: rgba(255, 255, 255, 0.8);">
+                    <button id="grant-select" class="db-btn bg-primary-btn text-white">GRANT SELECT</button>
+                    <button id="revoke-select" class="db-btn bg-red-500 text-white">REVOKE SELECT</button>
+                    <button id="grant-insert" class="db-btn bg-primary-btn text-white">GRANT INSERT</button>
+                    <button id="revoke-insert" class="db-btn bg-red-500 text-white">REVOKE INSERT</button>
+                </div>
+                
+                <div class="p-4 border border-status-committed/50 rounded-xl" style="background-color: rgba(255, 255, 255, 0.8);">
+                    <div class="font-bold mb-2 text-text-dark">Test Alice's Access:</div>
+                    <div class="flex flex-wrap gap-3">
+                        <button id="alice-try-select" class="db-btn bg-gray-500 text-white flex-grow">Alice Tries to SELECT</button>
+                        <button id="alice-try-insert" class="db-btn bg-gray-500 text-white flex-grow">Alice Tries to INSERT</button>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        // ------------------------------------------
+        // 5. JAVASCRIPT: GLOBAL STATE & SETUP
+        // ------------------------------------------
+
+        // --- Global State Variables ---
+        let t1State = 'Active';             // Current state of Transaction 1
+        let accountA_db = 100;              // The committed value of Account A in the database (disk/stable storage)
+        let accountA_t1 = 100;              // The value of Account A in T1's private memory/workspace (used for rollback)
+        let dirtyReadStep = 0;              // Tracks the current step of the Dirty Read simulation (0-4)
+        let alicePermissions = new Set(['SELECT', 'INSERT']); // Alice's privileges, stored as a Set for efficient management
+
+        // --- DOM Element References ---
+        const t1StateEl = document.getElementById('t1-state');
+        const accountAEl = document.getElementById('account-a');
+        const simLogEl = document.getElementById('sim-log');
+
+        // References for Transaction State Control buttons
+        const t1StartBtn = document.getElementById('t1-start');
+        const t1ExecuteBtn = document.getElementById('t1-execute');
+        const t1CommitBtn = document.getElementById('t1-commit');
+        const t1FailBtn = document.getElementById('t1-fail');
+        const t1RollbackBtn = document.getElementById('t1-rollback');
+
+        // References for Dirty Read Simulation buttons
+        const dirtyStep1Btn = document.getElementById('dirty-step1');
+        const dirtyStep2Btn = document.getElementById('dirty-step2');
+        const dirtyStep3Btn = document.getElementById('dirty-step3');
+        const dirtyStep4Btn = document.getElementById('dirty-step4');
+        const dirtyResetBtn = document.getElementById('dirty-reset');
+
+        // References for Privilege Demo elements
+        const alicePermEl = document.getElementById('alice-perm');
+        const grantSelectBtn = document.getElementById('grant-select');
+        const revokeSelectBtn = document.getElementById('revoke-select');
+        const grantInsertBtn = document.getElementById('grant-insert');
+        const revokeInsertBtn = document.getElementById('revoke-insert');
+        const aliceTrySelectBtn = document.getElementById('alice-try-select');
+        const aliceTryInsertBtn = document.getElementById('alice-try-insert');
+
+
+        // ------------------------------------------
+        // 6. JAVASCRIPT: HELPER FUNCTIONS
+        // ------------------------------------------
+
+        /**
+         * Appends a new, time-stamped entry to the simulation log.
+         * @param {string} message - The text content of the log entry.
+         * @param {string} type - The log category ('info', 'write', 'read', 'error', 'success') for CSS styling.
+         */
+        function log(message, type = 'info') {
+            const entry = document.createElement('div');
+            entry.className = `log-entry log-${type}`;
+            entry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            simLogEl.appendChild(entry);
+            
+            // Auto-scroll to the bottom of the log container
+            simLogEl.scrollTop = simLogEl.scrollHeight;
+        }
+
+        /**
+         * Updates the visual representation and internal state of Transaction T1.
+         * @param {string} newState - The new state ('Active', 'Partially Committed', 'Committed', 'Failed', 'Aborted').
+         */
+        function updateT1State(newState) {
+            t1State = newState;
+            // Format the state text and apply the correct status pill class
+            t1StateEl.textContent = newState.charAt(0).toUpperCase() + newState.slice(1);
+            t1StateEl.className = `status-pill status-${newState.toLowerCase().replace(' ', '-')}`;
+            
+            // Add commit animation for visual feedback on Durability
+            if (newState === 'Committed') {
+                t1StateEl.classList.add('committed-animation');
+            } else {
+                t1StateEl.classList.remove('committed-animation');
+            }
+            log(`T1 state changed to: ${newState}`, 'info');
+        }
+
+        /**
+         * Manages the disabled/enabled status of the T1 control buttons based on the current state.
+         * This enforces the valid state transition paths.
+         */
+        function updateT1Controls() {
+            // Disable all buttons first
+            [t1StartBtn, t1ExecuteBtn, t1CommitBtn, t1FailBtn, t1RollbackBtn].forEach(btn => btn.disabled = true);
+
+            // Enable buttons based on the current state
+            if (t1State === 'Active' || t1State === 'Aborted' || t1State === 'Committed') {
+                t1StartBtn.disabled = false; // Allow restart/new transaction
+            }
+            if (t1State === 'Active') {
+                t1ExecuteBtn.disabled = false; // Can execute operations or fail
+                t1FailBtn.disabled = false;
+            } else if (t1State === 'Partially Committed') {
+                t1CommitBtn.disabled = false; // Can commit or fail (triggering rollback)
+                t1FailBtn.disabled = false;
+            } else if (t1State === 'Failed') {
+                t1RollbackBtn.disabled = false; // Must rollback from the failed state
+            }
+        }
+
+        /**
+         * Updates the displayed value of Account A in the Database State panel.
+         */
+        function updateDBState() {
+            accountAEl.textContent = accountA_db;
+            // Color code the balance: committed green, partial/dirty yellow
+            accountAEl.className = accountA_db !== 100 ? 'text-status-partial' : 'text-status-committed';
+        }
+
+        /**
+         * Updates the visual display of Alice's current permissions.
+         */
+        function updateAlicePermissions() {
+            const perms = Array.from(alicePermissions).join(', ');
+            alicePermEl.textContent = perms || 'NONE'; // Display 'NONE' if the set is empty
+            
+            // Use status colors for the permission pill
+            if (alicePermissions.size > 0) {
+                 alicePermEl.className = 'status-pill status-committed text-xl';
+            } else {
+                 alicePermEl.className = 'status-pill status-aborted text-xl';
+            }
+        }
+
+        /** Clears the simulation log. */
+        function clearLog() {
+            simLogEl.innerHTML = '';
+            log('Simulation Log Cleared.', 'info');
+        }
+
+        // ------------------------------------------
+        // 7. JAVASCRIPT: T1 LIFECYCLE HANDLERS
+        // ------------------------------------------
+
+        t1StartBtn.onclick = () => {
+            updateT1State('Active');
+            updateT1Controls();
+        };
+
+        t1ExecuteBtn.onclick = () => {
+            if (t1State === 'Active') {
+                updateT1State('Partially Committed');
+                // Partially Committed means changes are in the buffer but not yet on disk (not durable)
+                log('T1: Performed write operations (e.g., Updated a value in memory). Data is not yet durable.', 'write');
+                updateT1Controls();
+            }
+        };
+
+        t1CommitBtn.onclick = () => {
+            if (t1State === 'Partially Committed') {
+                updateT1State('Committed');
+                // Commit makes changes permanent, fulfilling the Durability property
+                log('T1: COMMIT successful. Changes are now permanent (Durable).', 'success');
+                updateT1Controls();
+            }
+        };
+
+        t1FailBtn.onclick = () => {
+            if (t1State === 'Active' || t1State === 'Partially Committed') {
+                updateT1State('Failed');
+                log('T1: Encountered a system error (e.g., Disk full, Deadlock detected).', 'error');
+                updateT1Controls();
+            }
+        };
+
+        t1RollbackBtn.onclick = () => {
+            if (t1State === 'Failed') {
+                updateT1State('Aborted');
+                // Rollback is the mechanism that enforces the Atomicity property
+                log('T1: ROLLBACK executed. All partial changes are undone (Atomicity maintained).', 'error');
+                updateT1Controls();
+            }
+        };
+
+
+        // ------------------------------------------
+        // 8. JAVASCRIPT: DIRTY READ SIMULATION HANDLERS
+        // ------------------------------------------
+
+        /** Manages the state and button flow for the Dirty Read scenario. */
+        function updateDirtyReadControls() {
+            // Disable all step buttons initially
+            dirtyStep1Btn.disabled = dirtyStep2Btn.disabled = dirtyStep3Btn.disabled = dirtyStep4Btn.disabled = true;
+
+            // Enable only the button corresponding to the next step
+            if (dirtyReadStep === 0) dirtyStep1Btn.disabled = false;
+            else if (dirtyReadStep === 1) dirtyStep2Btn.disabled = false;
+            else if (dirtyReadStep === 2) dirtyStep3Btn.disabled = false;
+            else if (dirtyReadStep === 3) dirtyStep4Btn.disabled = false;
+        }
+
+        dirtyStep1Btn.onclick = () => {
+            if (dirtyReadStep !== 0) return;
+            
+            // T1 writes an uncommitted change (A=100 -> A=50)
+            accountA_t1 = 50; // T1's temporary workspace update
+            accountA_db = 50; // Uncommitted write to the database buffer
+
+            updateDBState();
+            log("T1 (Active): Reads A=100. Writes A=50. (A=50 is UNCOMMITTED in DB buffer)", 'write');
+            dirtyReadStep = 1;
+            updateDirtyReadControls();
+        };
+
+        dirtyStep2Btn.onclick = () => {
+            if (dirtyReadStep !== 1) return;
+            
+            // T2 reads the uncommitted (dirty) data
+            log(`T2 (Active): Reads A=${accountA_db}. T2 sees the uncommitted change (A=50). **DIRTY READ OCCURS!**`, 'read');
+            log(`T2 calculates Tax: 10% of 50 = 5. T2 is now Partially Committed.`, 'info');
+            dirtyReadStep = 2;
+            updateDirtyReadControls();
+        };
+
+        dirtyStep3Btn.onclick = () => {
+            if (dirtyReadStep !== 2) return;
+            
+            // T1 Fails and Rolls back to its original committed state
+            accountA_db = 100; // Restore DB to original committed value (100)
+            accountA_t1 = 100; 
+            updateDBState();
+
+            // T2's read value (50) is now stale/incorrect, as T1's change never should have been visible
+            log("T1 (Failed): Encounters error. T1 **ROLLBACKS** (A=100) and aborts. (Atomicity maintained)", 'error');
+            log("T2 now holds a dirty value (50) which is incorrect.", 'error');
+            dirtyReadStep = 3;
+            updateDirtyReadControls();
+        };
+
+        dirtyStep4Btn.onclick = () => {
+            if (dirtyReadStep !== 3) return;
+            
+            // T2 commits based on the now-invalid dirty read value
+            log("T2 (Committed): Commits its tax calculation. It believes A should be 50, but the DB reality is A=100.", 'success');
+            log("Database is **INCONSISTENT**. Isolation was violated.", 'error');
+            dirtyReadStep = 4;
+            updateDirtyReadControls();
+        };
+
+        dirtyResetBtn.onclick = () => {
+            accountA_db = 100;
+            accountA_t1 = 100;
+            dirtyReadStep = 0;
+            updateDBState();
+            log('Dirty Read Simulation Reset. Account A is 100.', 'info');
+            updateDirtyReadControls();
+        };
+
+
+        // ------------------------------------------
+        // 9. JAVASCRIPT: GRANT/REVOKE HANDLERS
+        // ------------------------------------------
+
+        /** Privilege demonstration: Adds 'SELECT' to Alice's permission set. */
+        grantSelectBtn.onclick = () => {
+            alicePermissions.add('SELECT');
+            updateAlicePermissions();
+            log("System: GRANT SELECT on Users TO Alice.", 'success');
+        };
+
+        /** Privilege demonstration: Removes 'SELECT' from Alice's permission set. */
+        revokeSelectBtn.onclick = () => {
+            alicePermissions.delete('SELECT');
+            updateAlicePermissions();
+            log("System: REVOKE SELECT on Users FROM Alice.", 'error');
+        };
+
+        /** Privilege demonstration: Adds 'INSERT' to Alice's permission set. */
+        grantInsertBtn.onclick = () => {
+            alicePermissions.add('INSERT');
+            updateAlicePermissions();
+            log("System: GRANT INSERT on Users TO Alice.", 'success');
+        };
+
+        /** Privilege demonstration: Removes 'INSERT' from Alice's permission set. */
+        revokeInsertBtn.onclick = () => {
+            alicePermissions.delete('INSERT');
+            updateAlicePermissions();
+            log("System: REVOKE INSERT on Users FROM Alice.", 'error');
+        };
+
+        /** Simulates Alice attempting a SELECT query. */
+        aliceTrySelectBtn.onclick = () => {
+            if (alicePermissions.has('SELECT')) {
+                log("Alice: SELECT * FROM Users. Access **GRANTED**.", 'log-read');
+            } else {
+                log("Alice: SELECT * FROM Users. Access **DENIED** (Privilege REVOKED).", 'log-error');
+            }
+        };
+
+        /** Simulates Alice attempting an INSERT query. */
+        aliceTryInsertBtn.onclick = () => {
+            if (alicePermissions.has('INSERT')) {
+                log("Alice: INSERT INTO Users (1, 'New'). Access **GRANTED**.", 'log-write');
+            } else {
+                log("Alice: INSERT INTO Users (1, 'New'). Access **DENIED** (Privilege REVOKED).", 'log-error');
+            }
+        };
+
+        // --- Initialization on page load ---
+
+        window.onload = () => {
+            updateT1State('Active');
+            updateT1Controls();
+            updateDBState();
+            updateAlicePermissions();
+            updateDirtyReadControls();
+            log('Simulator Initialized. Start a transaction or simulation.', 'info');
+        };
+
+    </script>
+</body>
+</html>

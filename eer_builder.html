@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>ER/EER Diagram Builder (HTML/CSS/JS)</title>
+<style>
+  :root{
+    --bg:#0f1724; --panel:#0b1220; --accent:#3b82f6; --muted:#9ca3af; --card:#0b1220;
+    --white:#e6eef8;
+  }
+  html,body{height:100%;margin:0;font-family:Inter,Segoe UI,system-ui,Arial;background:linear-gradient(180deg,#071020, #071022 60%);color:var(--white);}
+  .app{display:flex;height:100%;}
+  .sidebar{width:260px;background:linear-gradient(180deg,#071827,#07101a);padding:16px;box-shadow:2px 0 8px rgba(0,0,0,.6);overflow:auto}
+  .canvas-wrap{flex:1;position:relative;overflow:hidden}
+  .toolbar{display:grid;gap:8px}
+  .btn{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;background:transparent;border:1px solid rgba(255,255,255,0.06);cursor:pointer;color:var(--white);}
+  .btn.active{background:var(--accent);color:#00132b}
+  .small{font-size:13px;color:var(--muted)}
+  #canvas{width:100%;height:100%;background:
+    repeating-linear-gradient(45deg, rgba(255,255,255,0.01) 0 1px, transparent 1px 80px), 
+    linear-gradient(180deg, rgba(255,255,255,0.01), transparent);position:relative}
+  .entity{position:absolute;background:#071a2b;border:2px solid rgba(255,255,255,0.06);border-radius:8px;padding:8px;min-width:140px;cursor:grab;box-shadow:0 6px 18px rgba(2,6,23,.6)}
+  .entity .title{background:rgba(255,255,255,0.02);padding:6px;border-radius:6px;font-weight:700;display:flex;justify-content:space-between;align-items:center}
+  .attrs{margin-top:6px;display:flex;flex-wrap:wrap;gap:6px}
+  .attr{padding:4px 8px;border-radius:999px;background:#071e2a;border:1px solid rgba(255,255,255,0.03);font-size:12px;cursor:pointer}
+  .attr.multival::after{content:' Ⓜ';font-weight:700}
+  .attr.derived::after{content:' (d)';font-weight:700;color:var(--muted)}
+  .attr.comp::after{content:' (c)';font-weight:700;color:#f59e0b}
+  .relation{position:absolute;transform:translate(-50%,-50%);background:#071827;padding:6px 8px;border-radius:6px;border:1px solid rgba(255,255,255,0.04);font-weight:700}
+  svg.connectors{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+  .panel{margin-top:12px;background:transparent;padding:8px;border-radius:8px}
+  .input,select{width:100%;padding:8px;border-radius:6px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:var(--white);box-sizing:border-box}
+  .actions{display:flex;gap:8px;margin-top:8px}
+  pre.schema{background:#041018;padding:12px;border-radius:8px;overflow:auto;max-height:320px;border:1px solid rgba(255,255,255,0.03)}
+  footer{position:absolute;bottom:8px;left:16px;color:var(--muted);font-size:12px}
+  .hint{font-size:12px;color:var(--muted);margin-top:8px}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <h2>ER/EER Builder</h2>
+    <div class="toolbar" id="toolbox">
+      <button class="btn" data-mode="select">Select / Move</button>
+      <button class="btn" data-mode="entity">Add Entity</button>
+      <button class="btn" data-mode="attribute">Add Attribute</button>
+      <button class="btn" data-mode="relationship">Add Relationship</button>
+      <button class="btn" id="generate">Generate Schema</button>
+      <button class="btn" id="clear">Clear</button>
+    </div>
+
+    <div class="panel">
+      <label class="small">Attribute type</label>
+      <select id="attrType" class="input">
+        <option value="simple" style="color:black;">Simple</option>
+        <option value="composite" style="color:black;">Composite</option>
+        <option value="derived" style="color:black;">Derived</option>
+        <option value="multival" style="color:black;">Multivalued</option>
+      </select>
+      <div class="hint">To attach attribute: select "Add Attribute" and click an entity.</div>
+    </div>
+
+    <div class="panel">
+      <label class="small">Relationship options</label>
+      <select id="relCard" class="input">
+        <option value="1:1" style="color:black;">1 : 1</option>
+        <option value="1:N" style="color:black;">1 : N</option>
+        <option value="M:N" style="color:black;">M : N</option>
+      </select>
+      <select id="relPart" class="input" style="margin-top:8px">
+        <option value="partial" style="color:black;">Partial participation</option>
+        <option value="total" style="color:black;">Total participation</option>
+      </select>
+      <div class="hint">Click two entities to create relationship between them.</div>
+    </div>
+
+    <div class="panel">
+      <label class="small">Schema (generated)</label>
+      <pre id="schema" class="schema"></pre>
+      <div class="actions">
+        <button class="btn" id="copySchema">Copy</button>
+      </div>
+    </div>
+
+    <footer>Tip: Double-click entity name to rename. Click attribute to toggle type.</footer>
+  </aside>
+
+  <div class="canvas-wrap">
+    <div id="canvas">
+      <svg class="connectors" id="svg"></svg>
+    </div>
+  </div>
+</div>
+
+<script>
+/* Lightweight ER/EER builder - Pure HTML/CSS/JS */
+const canvas = document.getElementById('canvas');
+const svg = document.getElementById('svg');
+const toolbox = document.getElementById('toolbox');
+const schemaEl = document.getElementById('schema');
+let mode = 'select';
+let attrType = 'simple';
+let relCard = '1:1';
+let relPart = 'partial';
+let idCounter = 0;
+
+const entities = {}; // id -> {id,name,x,y,attrs:[]}
+const relations = {}; // id -> {id,name,a,b,card,part,midX,midY}
+
+function nextId(prefix){ idCounter++; return prefix + idCounter; }
+
+function setMode(m){
+  mode = m;
+  document.querySelectorAll('#toolbox .btn').forEach(b=>b.classList.remove('active'));
+  const btn = document.querySelector(`#toolbox .btn[data-mode="${m}"]`);
+  if(btn) btn.classList.add('active');
+}
+setMode('select');
+
+toolbox.addEventListener('click', e=>{
+  const b = e.target.closest('.btn');
+  if(!b) return;
+  if(b.id === 'generate'){ generateSchema(); return; }
+  if(b.id === 'clear'){ clearAll(); return; }
+  const m = b.dataset.mode;
+  if(m) setMode(m);
+});
+
+document.getElementById('attrType').addEventListener('change', e=>attrType=e.target.value);
+document.getElementById('relCard').addEventListener('change', e=>relCard=e.target.value);
+document.getElementById('relPart').addEventListener('change', e=>relPart=e.target.value);
+document.getElementById('copySchema').addEventListener('click',()=>{
+  navigator.clipboard.writeText(schemaEl.textContent).then(()=>alert('Schema copied'));
+});
+
+/* canvas click behavior */
+canvas.addEventListener('dblclick', e=>{
+  // double click blank to add entity quickly
+  if(mode === 'select'){
+    const rect = canvas.getBoundingClientRect();
+    addEntity(e.clientX - rect.left, e.clientY - rect.top);
+  }
+});
+
+canvas.addEventListener('click', e=>{
+  const target = e.target;
+  if(mode === 'entity'){
+    const rect = canvas.getBoundingClientRect();
+    addEntity(e.clientX - rect.left, e.clientY - rect.top);
+  } else if(mode === 'attribute'){
+    if(target.classList.contains('entity') || target.closest('.entity')){
+      const entEl = target.classList.contains('entity') ? target : target.closest('.entity');
+      const id = entEl.dataset.id;
+      addAttribute(id, attrType);
+    }
+  } else if(mode === 'relationship'){
+    // pick entities in sequence
+    const entEl = e.target.closest('.entity');
+    if(!entEl) return;
+    if(!canvas._relPending){
+      canvas._relPending = entEl.dataset.id;
+      entEl.classList.add('selected-rel');
+      setTimeout(()=>entEl.classList.remove('selected-rel'),1200);
+    } else {
+      const a = canvas._relPending;
+      const b = entEl.dataset.id;
+      canvas._relPending = null;
+      createRelation(a,b, relCard, relPart);
+    }
+  }
+});
+
+/* add entity */
+function addEntity(x=80,y=80){
+  const id = nextId('E');
+  entities[id] = {id,name:'Entity',x,y,attrs:[]};
+  renderEntity(entities[id]);
+  drawAll();
+}
+
+/* render entity DOM */
+function renderEntity(ent){
+  let el = document.querySelector(`.entity[data-id="${ent.id}"]`);
+  if(!el){
+    el = document.createElement('div');
+    el.className = 'entity';
+    el.dataset.id = ent.id;
+    el.innerHTML = `<div class="title" contenteditable="false"><span class="ename">${ent.name}</span><span class="controls"><button class="rename" title="Rename">✎</button></span></div><div class="attrs"></div>`;
+    canvas.appendChild(el);
+    makeDraggable(el);
+    el.addEventListener('dblclick', (ev)=>{
+      ev.stopPropagation();
+      const ename = el.querySelector('.ename');
+      ename.contentEditable = true;
+      ename.focus();
+      function done(){
+        ename.contentEditable = false;
+        ent.name = ename.textContent.trim() || 'Entity';
+        drawAll(); renderEntity(ent);
+        ename.removeEventListener('blur',done);
+      }
+      ename.addEventListener('blur', done);
+    });
+  }
+  el.style.left = ent.x + 'px';
+  el.style.top = ent.y + 'px';
+  el.querySelector('.ename').textContent = ent.name;
+  const attrsDiv = el.querySelector('.attrs');
+  attrsDiv.innerHTML = '';
+  ent.attrs.forEach(a=>{
+    const ael = document.createElement('span');
+    ael.className = 'attr';
+    if(a.type === 'multival') ael.classList.add('multival');
+    if(a.type === 'derived') ael.classList.add('derived');
+    if(a.type === 'composite') ael.classList.add('comp');
+    ael.textContent = a.name;
+    ael.addEventListener('click', ev=>{
+      ev.stopPropagation();
+      // cycle type
+      const types = ['simple','composite','derived','multival'];
+      const idx = types.indexOf(a.type);
+      a.type = types[(idx+1)%types.length];
+      renderEntity(ent);
+      drawAll();
+    });
+    attrsDiv.appendChild(ael);
+  });
+}
+
+/* make element draggable within canvas */
+function makeDraggable(el){
+  let isDown=false, startX, startY, origX, origY;
+  el.addEventListener('mousedown', e=>{
+    if(mode !== 'select') return;
+    isDown = true;
+    el.style.cursor='grabbing';
+    startX = e.clientX; startY = e.clientY;
+    origX = parseFloat(el.style.left); origY = parseFloat(el.style.top);
+    e.preventDefault();
+  });
+  window.addEventListener('mousemove', e=>{
+    if(!isDown) return;
+    const dx = e.clientX - startX, dy = e.clientY - startY;
+    el.style.left = (origX + dx) + 'px';
+    el.style.top = (origY + dy) + 'px';
+    entities[el.dataset.id].x = parseFloat(el.style.left);
+    entities[el.dataset.id].y = parseFloat(el.style.top);
+    drawAll();
+  });
+  window.addEventListener('mouseup', e=>{
+    if(isDown){ isDown=false; el.style.cursor='grab'; }
+  });
+}
+
+/* add attribute to entity */
+function addAttribute(entityId, type='simple'){
+  const name = prompt('Attribute name','attr');
+  if(!name) return;
+  const attr = {id: nextId('A'), name, type};
+  entities[entityId].attrs.push(attr);
+  renderEntity(entities[entityId]);
+  drawAll();
+}
+
+/* create relation */
+function createRelation(aId,bId,card='1:1', part='partial'){
+  if(aId === bId) return;
+  const id = nextId('R');
+  relations[id] = {id,name:'Rel', a:aId, b:bId, card, part};
+  placeRelationLabel(relations[id]);
+  renderRelation(relations[id]);
+  drawAll();
+}
+
+/* render relation label */
+function placeRelationLabel(rel){
+  const ea = entities[rel.a], eb = entities[rel.b];
+  rel.midX = (ea.x + eb.x) / 2;
+  rel.midY = (ea.y + eb.y) / 2 - 30;
+}
+
+/* render relation DOM */
+function renderRelation(rel){
+  let el = document.querySelector(`.relation[data-id="${rel.id}"]`);
+  if(!el){
+    el = document.createElement('div');
+    el.className='relation';
+    el.dataset.id = rel.id;
+    el.innerHTML = `<span class="rname">${rel.name}</span>`;
+    canvas.appendChild(el);
+    el.addEventListener('dblclick', e=>{
+      const rn = el.querySelector('.rname');
+      const newName = prompt('Relationship name', rel.name);
+      if(newName){ rel.name = newName; rn.textContent = newName; drawAll(); }
+    });
+  }
+  el.style.left = (rel.midX||0) + 'px';
+  el.style.top = (rel.midY||0) + 'px';
+  el.querySelector('.rname').textContent = rel.name + ' (' + rel.card + ',' + rel.part + ')';
+}
+
+/* draw connectors between entities and relations */
+function drawAll(){
+  // clear svg
+  while(svg.firstChild) svg.removeChild(svg.firstChild);
+  // draw entity boxes updates (re-render)
+  Object.values(entities).forEach(e=>renderEntity(e));
+  // draw connectors for relations
+  Object.values(relations).forEach(r=>{
+    const ea = entities[r.a], eb = entities[r.b];
+    if(!ea || !eb) return;
+    const xa = ea.x + getEntityWidth(ea)/2, ya = ea.y + 20;
+    const xb = eb.x + getEntityWidth(eb)/2, yb = eb.y + 20;
+    // draw line
+    const line = document.createElementNS('http://www.w3.org/2000/svg','g');
+    const path = document.createElementNS('http://www.w3.org/2000/svg','path');
+    const d = `M ${xa} ${ya} L ${xb} ${yb}`;
+    path.setAttribute('d', d);
+    path.setAttribute('stroke', '#5eead4');
+    path.setAttribute('stroke-width', '2');
+    path.setAttribute('fill','none');
+    line.appendChild(path);
+
+    // cardinality markers near endpoints
+    const markA = document.createElementNS('http://www.w3.org/2000/svg','text');
+    markA.setAttribute('x', xa);
+    markA.setAttribute('y', ya - 8);
+    markA.setAttribute('font-size','12');
+    markA.setAttribute('fill','#9ca3af');
+    markA.textContent = r.card.split(':')[0];
+    const markB = document.createElementNS('http://www.w3.org/2000/svg','text');
+    markB.setAttribute('x', xb);
+    markB.setAttribute('y', yb - 8);
+    markB.setAttribute('font-size','12');
+    markB.setAttribute('fill','#9ca3af');
+    markB.textContent = r.card.split(':')[1];
+
+    svg.appendChild(line);
+    svg.appendChild(markA);
+    svg.appendChild(markB);
+
+    placeRelationLabel(r);
+    renderRelation(r);
+  });
+}
+
+/* tiny helpers */
+function getEntityWidth(e){ return document.querySelector(`.entity[data-id="${e.id}"]`).offsetWidth || 140; }
+
+/* generate relational schema */
+function generateSchema(){
+  // We'll produce a set of tables from entities and relations.
+  // Primary key: we create an 'id' PK for each entity if not specified.
+  const tables = {}; // name -> {cols:[], pk, fks:[]}
+  Object.values(entities).forEach(ent=>{
+    const tname = ent.name.replace(/\s+/g,'_');
+    const cols = [];
+    const pk = tname.toLowerCase() + '_id';
+    cols.push({name:pk,type:'INT AUTO_INCREMENT', note:'PRIMARY KEY'});
+    // attributes: composite -> flatten components (we don't model nested composite, user must name components with dot)
+    ent.attrs.forEach(a=>{
+      if(a.type === 'multival'){
+        // create separate table for multival attribute
+        const mt = `${tname}_${a.name}`.replace(/\s+/g,'_');
+        tables[mt] = tables[mt] || {cols:[],pk:null,fks:[]};
+        tables[mt].cols.push({name: `${tname.toLowerCase()}_id`, type:'INT', note:'FK'});
+        tables[mt].cols.push({name: a.name, type:'VARCHAR(255)', note:'MULTIVAL'});
+        tables[mt].fks.push({col:`${tname.toLowerCase()}_id`, ref: tname, refcol: pk});
+      } else {
+        // simple/derived/composite: store as column (derived maybe omitted? we include with comment)
+        let colname = a.name.replace(/\s+/g,'_');
+        let ctype = 'VARCHAR(255)';
+        let note = (a.type === 'derived') ? 'DERIVED' : '';
+        if(a.type === 'composite'){
+          // naive: expand by splitting on '.' if user named subparts like 'address.street'
+          if(colname.includes('.')){
+            colname.split('.').forEach(sub=>{
+              tables[tname] = tables[tname] || {cols:[],pk:null,fks:[]};
+              tables[tname].cols.push({name: sub.replace(/\s+/g,'_'), type:ctype, note:''});
+            });
+            return;
+          }
+        }
+        tables[tname] = tables[tname] || {cols:[],pk:null,fks:[]};
+        tables[tname].cols.push({name:colname, type:ctype, note});
+      }
+    });
+    tables[tname] = tables[tname] || {cols:[],pk:null,fks:[]};
+    tables[tname].pk = pk;
+  });
+
+  // process relations: for 1:N, add FK to N side; for M:N create link table
+  Object.values(relations).forEach(r=>{
+    const ta = entities[r.a].name.replace(/\s+/g,'_');
+    const tb = entities[r.b].name.replace(/\s+/g,'_');
+    const pka = (tables[ta] && tables[ta].pk) || (ta.toLowerCase() + '_id');
+    const pkb = (tables[tb] && tables[tb].pk) || (tb.toLowerCase() + '_id');
+
+    if(r.card === '1:N' || r.card === 'N:1'){
+      // ensure N side gets FK to 1 side
+      // determine which side is N: format might be '1:N' meaning a is 1 and b is N
+      let oneSide = (r.card === '1:N') ? ta : tb;
+      let nSide = (r.card === '1:N') ? tb : ta;
+      const fkcol = oneSide.toLowerCase() + '_id';
+      tables[nSide] = tables[nSide] || {cols:[],pk:null,fks:[]};
+      // add fk column if not present
+      if(!tables[nSide].cols.find(c=>c.name === fkcol)){
+        tables[nSide].cols.push({name:fkcol,type:'INT',note:'FK'});
+        tables[nSide].fks.push({col:fkcol,ref:oneSide,refcol: tables[oneSide].pk});
+      }
+    } else if(r.card === 'M:N' || r.card === 'N:M' || r.card === 'M:N'){
+      const link = `${ta}_${tb}_link`.replace(/\s+/g,'_');
+      tables[link] = tables[link] || {cols:[],pk:null,fks:[]};
+      tables[link].cols.push({name: ta.toLowerCase() + '_id', type:'INT'});
+      tables[link].cols.push({name: tb.toLowerCase() + '_id', type:'INT'});
+      tables[link].fks.push({col: ta.toLowerCase() + '_id', ref: ta, refcol: pka});
+      tables[link].fks.push({col: tb.toLowerCase() + '_id', ref: tb, refcol: pkb});
+    } else if(r.card === '1:1'){
+      // add FK to second table to first
+      const fkcol = ta.toLowerCase() + '_id';
+      tables[tb] = tables[tb] || {cols:[],pk:null,fks:[]};
+      if(!tables[tb].cols.find(c=>c.name===fkcol)){
+        tables[tb].cols.push({name:fkcol,type:'INT',note:'FK'});
+        tables[tb].fks.push({col:fkcol,ref:ta,refcol:pka});
+      }
+    }
+  });
+
+  // build SQL text
+  let sql = '';
+  Object.entries(tables).forEach(([tname, def])=>{
+    sql += `CREATE TABLE ${tname} (\n`;
+    const lines = [];
+    if(def.pk){
+      lines.push(`  ${def.pk} ${def.cols.length? '' : 'INT AUTO_INCREMENT'} /* PK */`);
+      // if pk already added as col, don't duplicate; but our scheme generally set pk separate
+      // we'll ensure primary key line appended later
+    }
+    def.cols.forEach(c=>{
+      const note = c.note ? ` -- ${c.note}` : '';
+      lines.push(`  ${c.name} ${c.type || 'VARCHAR(255)'}${note}`);
+    });
+    // primary key
+    if(def.pk) lines.push(`  PRIMARY KEY (${def.pk})`);
+    // fks
+    def.fks.forEach(f=>{
+      lines.push(`  ,FOREIGN KEY (${f.col}) REFERENCES ${f.ref}(${f.refcol})`);
+    });
+    sql += lines.join(',\n') + `\n);\n\n`;
+  });
+
+  schemaEl.textContent = sql || '-- No tables generated --';
+}
+
+/* clear */
+function clearAll(){
+  Object.keys(entities).forEach(k=>delete entities[k]);
+  Object.keys(relations).forEach(k=>delete relations[k]);
+  idCounter = 0;
+  // remove DOM elements
+  document.querySelectorAll('.entity,.relation').forEach(n=>n.remove());
+  while(svg.firstChild) svg.removeChild(svg.firstChild);
+  schemaEl.textContent = '';
+}
+
+/* initial seed to demo */
+addEntity(120,120);
+addEntity(420,120);
+addAttribute(Object.keys(entities)[0],'simple');
+addAttribute(Object.keys(entities)[0],'multival');
+addAttribute(Object.keys(entities)[1],'composite');
+createRelation(Object.keys(entities)[0],Object.keys(entities)[1],'1:N','partial');
+drawAll();
+</script>
+</body>
+</html>

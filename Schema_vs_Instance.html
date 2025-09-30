@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Schema vs Instance</title>
+  <style>
+    /* ------------------------------------------
+     * 1. Global Styles and Theme Setup
+     * ------------------------------------------ */
+    body {
+      margin: 0;
+      font-family: "Poppins", sans-serif;
+      /* Dark gradient background for a professional, deep-sea effect */
+      background: linear-gradient(135deg, #0f2027, #203a43, #2c5364);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      min-height: 100vh;
+      color: #e0f7fa; /* Light text color for contrast */
+      padding: 20px;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 20px;
+    }
+
+    header h1 {
+      font-size: 2.5rem;
+      margin-bottom: 10px;
+      color: #4dd0e1; /* Bright cyan accent color for headers */
+    }
+
+    header p {
+      font-size: 1.1rem;
+      opacity: 0.85;
+    }
+
+    /* ------------------------------------------
+     * 2. Card Styling (Glassmorphism Effect)
+     * ------------------------------------------ */
+    .card {
+      /* Semi-transparent background */
+      background: rgba(255, 255, 255, 0.07);
+      /* KEY for glassmorphism: blurring the background content */
+      backdrop-filter: blur(12px);
+      border-radius: 20px;
+      padding: 30px;
+      width: 90%;
+      max-width: 700px;
+      margin: 15px 0;
+      /* Stronger shadow to lift the card off the dark background */
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+      transition: transform 0.3s ease, box-shadow 0.3s ease;
+    }
+
+    .card:hover {
+      transform: translateY(-5px); /* Subtle lift effect */
+      box-shadow: 0 12px 40px rgba(0,0,0,0.7);
+    }
+
+    .card h2 {
+      margin-top: 0;
+      color: #4dd0e1; /* Cyan accent for card titles */
+    }
+
+    ul {
+      text-align: left;
+      margin: 15px 0;
+      padding-left: 20px;
+    }
+
+    /* ------------------------------------------
+     * 3. Table Styling
+     * ------------------------------------------ */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 15px 0;
+    }
+
+    th, td {
+      padding: 12px;
+      /* Light semi-transparent borders for the glass effect */
+      border: 1px solid rgba(255,255,255,0.3);
+      text-align: center;
+      color: #fff;
+    }
+
+    th {
+      /* Subtle light-blue header background */
+      background: rgba(77, 208, 225, 0.2);
+      color: #4dd0e1;
+    }
+
+    /* ------------------------------------------
+     * 4. Toggle Button Styling
+     * ------------------------------------------ */
+    .toggle-btn {
+      margin: 20px 0;
+      padding: 12px 20px;
+      border: none;
+      border-radius: 30px;
+      /* Attractive blue gradient for primary action button */
+      background: linear-gradient(90deg, #00c6ff, #0072ff);
+      color: #fff;
+      font-size: 1rem;
+      font-weight: bold;
+      cursor: pointer;
+      transition: all 0.3s ease;
+    }
+
+    .toggle-btn:hover {
+      opacity: 0.9;
+      transform: scale(1.05);
+    }
+
+    /* ------------------------------------------
+     * 5. Footer Styling
+     * ------------------------------------------ */
+    footer {
+      margin-top: 40px;
+      font-size: 0.9rem;
+      opacity: 0.6;
+      color: #b2ebf2;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>Schema vs Instance</h1>
+    <p>Blueprint vs Snapshot of data in DBMS</p>
+  </header>
+
+  <button class="toggle-btn" onclick="toggleView()">🔄 Toggle View</button>
+
+  <div class="card" id="schemaCard">
+    <h2>📑 Schema (Structure)</h2>
+    <p>The <b>Schema</b> defines the <b>overall structure</b> of a database — how data is organized and how relationships are maintained.</p>
+    <ul>
+      <li>Describes tables, attributes, and constraints.</li>
+      <li>Acts as a blueprint of the database.</li>
+      <li>Changes rarely (very stable over time).</li>
+      <li>Ensures data is logically structured.</li>
+    </ul>
+    <table>
+      <tr><th>Student_ID</th><th>Name</th><th>Course</th></tr>
+    </table>
+    <p>👉 Like an empty form/template — defines what data <i>can</i> be stored.</p>
+  </div>
+
+  <div class="card" id="instanceCard" style="display:none;">
+    <h2>📊 Instance (Data)</h2>
+    <p>An <b>Instance</b> represents the <b>actual data</b> stored in the database at a specific moment in time.</p>
+    <ul>
+      <li>Snapshot of data at a given point.</li>
+      <li>Changes frequently with insert/update/delete.</li>
+      <li>Multiple instances can exist for the same schema.</li>
+      <li>Depends on user activity and system operations.</li>
+    </ul>
+    <table>
+      <tr><th>Student_ID</th><th>Name</th><th>Course</th></tr>
+      <tr><td>101</td><td>Alice</td><td>DBMS</td></tr>
+      <tr><td>102</td><td>Bob</td><td>OS</td></tr>
+      <tr><td>103</td><td>Charlie</td><td>Networks</td></tr>
+    </table>
+    <p>👉 Like a filled form — shows the <i>real data</i> currently stored.</p>
+  </div>
+
+  <div class="card">
+    <h2>⚖️ Schema vs Instance (Comparison)</h2>
+    <table>
+      <tr>
+        <th>Aspect</th>
+        <th>Schema</th>
+        <th>Instance</th>
+      </tr>
+      <tr>
+        <td>Definition</td>
+        <td>Logical structure of the DB</td>
+        <td>Actual data at a moment</td>
+      </tr>
+      <tr>
+        <td>Nature</td>
+        <td>Stable (rarely changes)</td>
+        <td>Dynamic (changes frequently)</td>
+      </tr>
+      <tr>
+        <td>Example</td>
+        <td>Table design</td>
+        <td>Rows in the table</td>
+      </tr>
+      <tr>
+        <td>Analogy</td>
+        <td>Blueprint of a building</td>
+        <td>People living inside</td>
+      </tr>
+    </table>
+  </div>
+
+  <footer>
+     Schema vs Instance by Arnav Jain Sap Id - 590014899
+  </footer>
+
+  <script>
+    /**
+     * Toggles the visibility between the Schema Card and the Instance Card.
+     * This allows the user to easily switch between viewing the structure and viewing the data snapshot.
+     */
+    function toggleView() {
+      const schema = document.getElementById("schemaCard");
+      const instance = document.getElementById("instanceCard");
+
+      // Check the current state of the Schema card
+      if (schema.style.display === "none") {
+        // If Schema is hidden, show it and hide the Instance
+        schema.style.display = "block";
+        instance.style.display = "none";
+      } else {
+        // If Schema is visible, hide it and show the Instance
+        schema.style.display = "none";
+        instance.style.display = "block";
+      }
+    }
+  </script>
+
+</body>
+</html>

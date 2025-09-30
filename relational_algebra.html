@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Relational Algebra Visualizer</title>
+    <style>
+        /* ------------------------------------------
+         * 1. CSS Variables & Theme (Minimalist/Paper)
+         * ------------------------------------------ */
+        :root {
+            /* Backgrounds and text */
+            --bg-body: #f7f3ed; /* Off-white, paper-like background */
+            --bg-card: #ffffff;
+            --bg-sidebar: #f0eae1; /* Light beige for sidebar/headers */
+            --text-dark: #3a332d;
+            --text-muted: #797169;
+
+            /* Primary/Accent Colors (Earthy/Muted Tones) */
+            --primary-light: #b9d8d6; /* Light cyan/teal */
+            --primary-dark: #81b2a9;
+            --accent-purple: #c2b9da; /* Muted purple for Select/Project */
+            --accent-green: #c4d7b7; /* Soft green for Add Row */
+            --accent-yellow: #f5e4c6; /* Light yellow for Result section */
+            --accent-pink: #eac6d1; /* Soft pink for Delete/Info box */
+            
+            --border-color: #e5e0d7; /* Subtle border color */
+            --shadow-light: rgba(0, 0, 0, 0.05);
+            --shadow-medium: rgba(0, 0, 0, 0.1);
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-body);
+            /* Adds a subtle radial dot pattern to mimic notebook paper */
+            background-image: radial-gradient(var(--border-color) 1px, transparent 1px);
+            background-size: 20px 20px;
+            color: var(--text-dark);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        /* Responsive Grid Layout */
+        .container {
+            width: 100%;
+            max-width: 1200px;
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 20px;
+        }
+        @media (min-width: 768px) {
+            /* On desktop, main content is 2/3 width, operations sidebar is 1/3 */
+            .container {
+                grid-template-columns: 2fr 1fr;
+            }
+        }
+
+        /* Card styles with hover effect */
+        .card {
+            background-color: var(--bg-card);
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 8px 20px var(--shadow-light);
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+        }
+        .card:hover {
+            transform: translateY(-5px); /* Subtle lift on hover */
+            box-shadow: 0 12px 25px var(--shadow-medium);
+        }
+
+        /* Input and Button Styling */
+        .input-group {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            margin-bottom: 1.5rem;
+            flex-wrap: wrap;
+        }
+        .input-group label {
+            font-weight: 600;
+            color: var(--text-muted);
+            flex-shrink: 0; /* Prevents label from shrinking */
+        }
+        .input-group input, .input-group select {
+            padding: 10px 15px;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            flex-grow: 1;
+            font-size: 1rem;
+            color: var(--text-dark);
+            background-color: var(--bg-body); /* Slightly off-white input background */
+        }
+
+        /* Gradient Button Styles */
+        .btn {
+            padding: 12px 25px;
+            border: none;
+            border-radius: 25px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease-in-out;
+            color: var(--text-dark);
+            box-shadow: 0 4px 6px var(--shadow-light);
+            background-size: 200% 100%; /* Setup for gradient hover effect */
+        }
+        .btn:hover {
+            box-shadow: 0 6px 10px var(--shadow-medium);
+            transform: translateY(-2px);
+            background-position: 100% 0; /* Shifts the background gradient */
+        }
+        .btn-primary { background-image: linear-gradient(to right, var(--primary-light), var(--primary-dark)); }
+        .btn-apply { background-image: linear-gradient(to right, var(--accent-purple), #9f91bf); }
+        .btn-add-row { background-image: linear-gradient(to right, var(--accent-green), #9db99c); }
+        .btn-delete { background-image: linear-gradient(to right, var(--accent-pink), #ca9ba9); }
+
+        /* Table Styling */
+        .table-viewer {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 20px;
+            justify-content: flex-start;
+        }
+        table {
+            border-collapse: collapse;
+            width: auto;
+            min-width: 200px;
+            box-shadow: 0 2px 5px var(--shadow-light);
+            background-color: var(--bg-card);
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        th {
+            background-color: var(--bg-sidebar);
+            font-weight: 600;
+        }
+        /* Zebra-striping for readability */
+        tr:nth-child(even) { background-color: var(--bg-sidebar); }
+
+        /* Styling for the Relational Algebra Operation Blocks */
+        .operation-group {
+            border: 1px solid var(--border-color);
+            padding: 1.5rem;
+            border-radius: 12px;
+            background-color: var(--bg-sidebar);
+            box-shadow: inset 0 2px 4px rgba(0,0,0,0.05); /* Inner shadow for depth */
+        }
+        .operation-group p {
+            color: var(--text-muted);
+            margin-bottom: 1.5rem;
+        }
+        
+        /* Result Section Highlight */
+        .result-section {
+            background-color: var(--accent-yellow); /* Highlighted yellow background */
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px var(--shadow-medium);
+            margin-top: 20px;
+        }
+
+        /* Info/Tip box highlight */
+        .info-box {
+            background-color: var(--accent-pink);
+            border: 1px solid var(--accent-pink);
+            color: var(--text-dark);
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 15px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="card main-content">
+            <h1>Relational Algebra Visualizer</h1>
+            
+            <div class="table-section">
+                <h2>Create a New Table</h2>
+                <div class="input-group">
+                    <label for="tableName">Table Name:</label>
+                    <input type="text" id="tableName" placeholder="e.g., Students">
+                    <label for="columnNames">Columns (comma-separated):</label>
+                    <input type="text" id="columnNames" placeholder="e.g., ID, Name, Age">
+                    <button class="btn btn-primary" onclick="createTable()">Create Table</button>
+                </div>
+                <div class="info-box" id="tableHelp">
+                    <h3>How to Use:</h3>
+                    <p>1. **Create Table:** Enter a name and comma-separated column headers, then click "Create Table".</p>
+                    <p>2. **Add Rows:** A new section will appear. Enter comma-separated values for a new row and click "Add Row".</p>
+                </div>
+            </div>
+
+            <div class="table-section">
+                <h2>In-Memory Relations</h2>
+                <div id="tableViewer" class="table-viewer"></div>
+            </div>
+
+            <div class="result-section" id="resultSection" style="display:none;">
+                <h2>Result</h2>
+                <div id="resultTableViewer"></div>
+            </div>
+        </div>
+
+        <div class="card operation-controls">
+            <h2>Relational Algebra Operations</h2>
+
+            <div class="operation-group">
+                <h3>Select (σ)</h3>
+                <p>Filter rows based on a condition.</p>
+                <div class="input-group">
+                    <label for="selectTable">From Table:</label>
+                    <select id="selectTable"></select>
+                </div>
+                <div class="input-group">
+                    <label for="selectCondition">Condition:</label>
+                    <input type="text" id="selectCondition" placeholder="e.g., Age > 20">
+                </div>
+                <button class="btn btn-apply" onclick="applySelect()">Apply σ</button>
+            </div>
+
+            <div class="operation-group">
+                <h3>Project (π)</h3>
+                <p>Select specific columns.</p>
+                <div class="input-group">
+                    <label for="projectTable">From Table:</label>
+                    <select id="projectTable"></select>
+                </div>
+                <div class="input-group">
+                    <label for="projectColumns">Columns (comma-separated):</label>
+                    <input type="text" id="projectColumns" placeholder="e.g., Name, Email">
+                </div>
+                <button class="btn btn-apply" onclick="applyProject()">Apply π</button>
+            </div>
+
+            <div class="operation-group">
+                <h3>Join (⋈)</h3>
+                <p>Combine two tables on a shared column.</p>
+                <div class="input-group">
+                    <label for="joinTable1">Table 1:</label>
+                    <select id="joinTable1"></select>
+                </div>
+                <div class="input-group">
+                    <label for="joinTable2">Table 2:</label>
+                    <select id="joinTable2"></select>
+                </div>
+                <div class="input-group">
+                    <label for="joinCol1">Table 1 Column:</label>
+                    <input type="text" id="joinCol1" placeholder="e.g., ID">
+                </div>
+                <div class="input-group">
+                    <label for="joinCol2">Table 2 Column:</label>
+                    <input type="text" id="joinCol2" placeholder="e.g., StudentID">
+                </div>
+                <button class="btn btn-apply" onclick="applyJoin()">Apply ⋈</button>
+            </div>
+
+            <div class="operation-group">
+                <h3>Union (∪)</h3>
+                <p>Combine rows from two tables (schemas must match).</p>
+                <div class="input-group">
+                    <label for="unionTable1">Table 1:</label>
+                    <select id="unionTable1"></select>
+                </div>
+                <div class="input-group">
+                    <label for="unionTable2">Table 2:</label>
+                    <select id="unionTable2"></select>
+                </div>
+                <button class="btn btn-apply" onclick="applyUnion()">Apply ∪</button>
+            </div>
+
+            <div class="operation-group">
+                <h3>Difference (-)</h3>
+                <p>Rows in Table 1 not present in Table 2 (schemas must match).</p>
+                <div class="input-group">
+                    <label for="differenceTable1">Table 1:</label>
+                    <select id="differenceTable1"></select>
+                </div>
+                <div class="input-group">
+                    <label for="differenceTable2">Table 2:</label>
+                    <select id="differenceTable2"></select>
+                </div>
+                <button class="btn btn-apply" onclick="applyDifference()">Apply -</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Global object to store all created tables (relations)
+        // Format: { 'TableName': { columns: ['Col1', 'Col2'], rows: [['val1', 'val2'], ...] } }
+        let tables = {};
+
+        /**
+         * Populates all <select> dropdowns with the names of the currently existing tables.
+         */
+        function updateTableDropdowns() {
+            const dropdowns = document.querySelectorAll('select');
+            dropdowns.forEach(dropdown => {
+                dropdown.innerHTML = ''; // Clear existing options
+                const emptyOption = document.createElement('option');
+                emptyOption.value = '';
+                emptyOption.textContent = 'Select a table';
+                dropdown.appendChild(emptyOption);
+                for (const name in tables) {
+                    const option = document.createElement('option');
+                    option.value = name;
+                    option.textContent = name;
+                    dropdown.appendChild(option);
+                }
+            });
+        }
+
+        /**
+         * Renders an interactive table allowing row addition and table deletion.
+         * @param {string} name - Table name.
+         * @param {string[]} columns - Array of column names.
+         * @param {string[][]} rows - Array of row data arrays.
+         * @returns {HTMLElement} The complete table wrapper element.
+         */
+        function renderEditableTable(name, columns, rows) {
+            // Standard table rendering logic (omitted for brevity, assume correct HTML generation)
+            // ... (HTML generation for table, headers, rows) ...
+            const tableWrapper = document.createElement('div');
+            tableWrapper.className = 'table-wrapper card';
+            tableWrapper.dataset.tableName = name;
+            
+            const title = document.createElement('h3');
+            title.textContent = name;
+            tableWrapper.appendChild(title);
+
+            const table = document.createElement('table');
+            const thead = document.createElement('thead');
+            const tbody = document.createElement('tbody');
+
+            const headerRow = document.createElement('tr');
+            columns.forEach(col => {
+                const th = document.createElement('th');
+                th.textContent = col;
+                headerRow.appendChild(th);
+            });
+            thead.appendChild(headerRow);
+            table.appendChild(thead);
+
+            rows.forEach(row => {
+                const tr = document.createElement('tr');
+                row.forEach(cell => {
+                    const td = document.createElement('td');
+                    td.textContent = cell;
+                    tr.appendChild(td);
+                });
+                tbody.appendChild(tr);
+            });
+            table.appendChild(tbody);
+            tableWrapper.appendChild(table);
+
+            // Controls for adding rows and deleting the table
+            const tableControls = document.createElement('div');
+            tableControls.className = 'table-controls';
+
+            const addRowInput = document.createElement('input');
+            addRowInput.type = 'text';
+            addRowInput.placeholder = 'comma-separated values';
+            tableControls.appendChild(addRowInput);
+
+            const addRowButton = document.createElement('button');
+            addRowButton.textContent = 'Add Row';
+            addRowButton.className = 'btn btn-add-row';
+            // Use a closure to capture the table name for the onclick handler
+            addRowButton.onclick = () => addRow(name, addRowInput.value);
+            tableControls.appendChild(addRowButton);
+
+            const deleteTableButton = document.createElement('button');
+            deleteTableButton.textContent = 'Delete Table';
+            deleteTableButton.className = 'btn btn-delete';
+            deleteTableButton.onclick = () => deleteTable(name);
+            tableControls.appendChild(deleteTableButton);
+            
+            tableWrapper.appendChild(tableControls);
+            return tableWrapper;
+        }
+
+        /**
+         * Renders a static table for the operation results.
+         */
+        function renderResultTable(name, columns, rows) {
+            const tableWrapper = document.createElement('div');
+            tableWrapper.className = 'table-wrapper';
+            
+            const title = document.createElement('h3');
+            title.textContent = name;
+            tableWrapper.appendChild(title);
+
+            const table = document.createElement('table');
+            const thead = document.createElement('thead');
+            const tbody = document.createElement('tbody');
+
+            const headerRow = document.createElement('tr');
+            columns.forEach(col => {
+                const th = document.createElement('th');
+                th.textContent = col;
+                headerRow.appendChild(th);
+            });
+            thead.appendChild(headerRow);
+            table.appendChild(thead);
+
+            rows.forEach(row => {
+                const tr = document.createElement('tr');
+                row.forEach(cell => {
+                    const td = document.createElement('td');
+                    td.textContent = cell;
+                    tr.appendChild(td);
+                });
+                tbody.appendChild(tr);
+            });
+            table.appendChild(tbody);
+            tableWrapper.appendChild(table);
+            
+            return tableWrapper;
+        }
+
+
+        /**
+         * Creates a new relation (table) in memory.
+         */
+        function createTable() {
+            const name = document.getElementById('tableName').value.trim();
+            // Split column names by comma and trim whitespace
+            const cols = document.getElementById('columnNames').value.split(',').map(s => s.trim());
+            
+            if (!name || cols.some(c => c === '')) {
+                alert('Please enter a valid table name and column names.');
+                return;
+            }
+            if (tables[name]) {
+                alert('A table with this name already exists.');
+                return;
+            }
+
+            tables[name] = {
+                columns: cols,
+                rows: []
+            };
+            // Clear inputs and re-render the view
+            document.getElementById('tableName').value = '';
+            document.getElementById('columnNames').value = '';
+            refreshTables();
+        }
+
+        /**
+         * Adds a new row (tuple) to an existing table.
+         */
+        function addRow(name, values) {
+            const table = tables[name];
+            if (!table) return;
+
+            const rowValues = values.split(',').map(s => s.trim());
+            // Enforce schema: row length must match column count
+            if (rowValues.length !== table.columns.length) {
+                alert(`Row must have ${table.columns.length} values.`);
+                return;
+            }
+            table.rows.push(rowValues);
+            refreshTables();
+        }
+
+        /**
+         * Deletes a table from memory.
+         */
+        function deleteTable(name) {
+            delete tables[name];
+            refreshTables();
+        }
+
+        /**
+         * Clears and re-renders all in-memory tables and updates the dropdowns.
+         */
+        function refreshTables() {
+            const tableViewer = document.getElementById('tableViewer');
+            tableViewer.innerHTML = '';
+            for (const name in tables) {
+                const tableData = tables[name];
+                tableViewer.appendChild(renderEditableTable(name, tableData.columns, tableData.rows));
+            }
+            updateTableDropdowns();
+        }
+
+        /**
+         * Displays the result of a relational algebra operation.
+         */
+        function showResult(columns, rows) {
+            const resultSection = document.getElementById('resultSection');
+            const resultTableViewer = document.getElementById('resultTableViewer');
+            resultTableViewer.innerHTML = '';
+            resultSection.style.display = 'block';
+            resultTableViewer.appendChild(renderResultTable('Result', columns, rows));
+        }
+
+        /* ------------------------------------------
+         * 8. RELATIONAL ALGEBRA OPERATIONS LOGIC
+         * ------------------------------------------ */
+
+        /**
+         * Implements SELECT (σ): Filters rows based on a condition.
+         * The condition string is executed as a function against each row.
+         */
+        function applySelect() {
+            const tableName = document.getElementById('selectTable').value;
+            const conditionString = document.getElementById('selectCondition').value;
+            const table = tables[tableName];
+            if (!table || !conditionString) {
+                alert('Please select a table and enter a condition.');
+                return;
+            }
+
+            try {
+                // Creates a dynamic function that allows column names to be used as variables
+                // e.g., for 'Age > 20', the function is: 'with ({ID: row[0], Name: row[1], Age: row[2]}) { return Age > 20; }'
+                const conditionFunc = new Function('row', 'columns', 
+                    `with ({...Object.fromEntries(columns.map((c, i) => [c, row[i]]))}) { return ${conditionString}; }`);
+                
+                // Filter the rows based on the dynamically created function
+                const resultRows = table.rows.filter(row => conditionFunc(row, table.columns));
+                showResult(table.columns, resultRows);
+            } catch (e) {
+                // Catches errors like bad column names or syntax errors in the condition
+                alert('Invalid condition syntax.');
+            }
+        }
+
+        /**
+         * Implements PROJECT (π): Selects specific columns and eliminates duplicate rows.
+         */
+        function applyProject() {
+            const tableName = document.getElementById('projectTable').value;
+            const columnsToProject = document.getElementById('projectColumns').value.split(',').map(s => s.trim());
+            const table = tables[tableName];
+            if (!table || columnsToProject.some(c => c === '')) {
+                alert('Please select a table and enter columns to project.');
+                return;
+            }
+
+            // Get the indices of the columns to be projected
+            const colIndices = columnsToProject.map(col => table.columns.indexOf(col));
+            if (colIndices.some(index => index === -1)) {
+                alert('One or more columns not found in the table.');
+                return;
+            }
+
+            // 1. Map: create new rows containing only the projected columns
+            // 2. JSON.stringify: convert each row array to a string for easy comparison
+            // 3. Set: automatically handles the elimination of duplicate row strings
+            // 4. JSON.parse: convert the unique strings back into row arrays
+            const resultRows = [...new Set(table.rows.map(row => 
+                JSON.stringify(colIndices.map(index => row[index]))
+            ))].map(s => JSON.parse(s));
+            
+            showResult(columnsToProject, resultRows);
+        }
+
+        /**
+         * Implements JOIN (⋈): Combines rows from two tables where a condition (equality) is met.
+         */
+        function applyJoin() {
+            const table1Name = document.getElementById('joinTable1').value;
+            const table2Name = document.getElementById('joinTable2').value;
+            const col1 = document.getElementById('joinCol1').value; // Join column from Table 1
+            const col2 = document.getElementById('joinCol2').value; // Join column from Table 2
+
+            const table1 = tables[table1Name];
+            const table2 = tables[table2Name];
+            if (!table1 || !table2 || !col1 || !col2) {
+                alert('Please select both tables and enter join columns.');
+                return;
+            }
+            
+            const col1Index = table1.columns.indexOf(col1);
+            const col2Index = table2.columns.indexOf(col2);
+            if (col1Index === -1 || col2Index === -1) {
+                alert('One or more join columns not found.');
+                return;
+            }
+
+            // New schema is the concatenation of both original schemas
+            const resultColumns = [...table1.columns, ...table2.columns];
+            const resultRows = [];
+
+            // Nested loops perform the Cartesian product (cross-join)
+            table1.rows.forEach(row1 => {
+                table2.rows.forEach(row2 => {
+                    // Check the join condition (row1[col1] == row2[col2])
+                    if (row1[col1Index] === row2[col2Index]) {
+                        // Concatenate the two rows to form the result tuple
+                        resultRows.push([...row1, ...row2]);
+                    }
+                });
+            });
+
+            showResult(resultColumns, resultRows);
+        }
+
+        /**
+         * Implements UNION (∪): Combines all unique rows from two schema-compatible tables.
+         */
+        function applyUnion() {
+            const table1Name = document.getElementById('unionTable1').value;
+            const table2Name = document.getElementById('unionTable2').value;
+            const table1 = tables[table1Name];
+            const table2 = tables[table2Name];
+
+            if (!table1 || !table2) {
+                alert('Please select both tables.');
+                return;
+            }
+            // Union requires schema compatibility (same columns)
+            if (JSON.stringify(table1.columns) !== JSON.stringify(table2.columns)) {
+                alert('Tables must have the same schema (columns) for a UNION operation.');
+                return;
+            }
+
+            // Concatenate all rows, convert to string, use Set for uniqueness, then parse back
+            const allRows = [...table1.rows.map(JSON.stringify), ...table2.rows.map(JSON.stringify)];
+            const uniqueRows = [...new Set(allRows)].map(JSON.parse);
+
+            showResult(table1.columns, uniqueRows);
+        }
+
+        /**
+         * Implements DIFFERENCE (-): Returns rows present in Table 1 but not in Table 2.
+         */
+        function applyDifference() {
+            const table1Name = document.getElementById('differenceTable1').value;
+            const table2Name = document.getElementById('differenceTable2').value;
+            const table1 = tables[table1Name];
+            const table2 = tables[table2Name];
+
+            if (!table1 || !table2) {
+                alert('Please select both tables.');
+                return;
+            }
+            // Difference also requires schema compatibility
+            if (JSON.stringify(table1.columns) !== JSON.stringify(table2.columns)) {
+                alert('Tables must have the same schema (columns) for a DIFFERENCE operation.');
+                return;
+            }
+
+            // Create a Set of all rows in Table 2 (as strings) for efficient lookup
+            const set2Rows = new Set(table2.rows.map(JSON.stringify));
+            
+            // Filter Table 1 rows: keep only those that are NOT found in the Table 2 set
+            const resultRows = table1.rows.filter(row => !set2Rows.has(JSON.stringify(row)));
+
+            showResult(table1.columns, resultRows);
+        }
+        
+        // Initial setup on page load: ensure dropdowns are initialized (though empty)
+        document.addEventListener('DOMContentLoaded', () => {
+            refreshTables();
+        });
+    </script>
+</body>
+</html>
